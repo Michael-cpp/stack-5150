@@ -1,0 +1,152 @@
+# Builds the plugin on Windows, macOS and Linux and runs the checks.
+#
+# - Every push to main and every pull request: build, test, and keep the zips
+#   as downloadable workflow artifacts for 14 days.
+# - Pushing a tag like v0.2.0 also creates a DRAFT GitHub release with the zips
+#   attached. Review it on the Releases page and click "Publish release".
+#   See RELEASING.md.
+
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows
+            os: windows-latest
+            # Visual Studio generator (multi-config), chosen by CMake.
+            cmake_args: ""
+          - name: macos
+            os: macos-latest
+            # One download for both Apple Silicon and Intel Macs.
+            cmake_args: >-
+              -G "Ninja Multi-Config"
+              "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+              -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          - name: linux
+            os: ubuntu-latest
+            cmake_args: -G "Ninja Multi-Config"
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the tag matches the version in CMakeLists.txt
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=$(sed -n 's/^project(Stack5150 VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          tag="${GITHUB_REF_NAME%%-*}"   # v0.2.0-beta.1 -> v0.2.0
+          if [ "v$version" != "$tag" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match project VERSION $version in CMakeLists.txt"
+            exit 1
+          fi
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build libasound2-dev libjack-jackd2-dev ladspa-sdk \
+            libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev \
+            libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev \
+            libxrender-dev libxi-dev libegl-dev libglu1-mesa-dev mesa-common-dev
+
+      - name: Install Ninja
+        if: runner.os == 'macOS'
+        run: brew install ninja || true
+
+      - name: Configure
+        run: cmake -S . -B build ${{ matrix.cmake_args }}
+
+      - name: Build plugin
+        run: cmake --build build --config Release --parallel --target Stack5150_VST3 Stack5150_Standalone
+
+      - name: Build checks
+        run: cmake --build build --config Release --parallel --target ModelTest TunerTest IrTest PresetTest
+
+      - name: Run checks
+        run: |
+          status=0
+          for test in build/Release/ModelTest \
+                      build/Release/TunerTest \
+                      build/IrTest_artefacts/Release/IrTest \
+                      build/PresetTest_artefacts/Release/PresetTest; do
+            echo "::group::$test"
+            "$test" || status=1
+            echo "::endgroup::"
+          done
+          exit $status
+
+      - name: Package
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then label="$GITHUB_REF_NAME"; else label="${GITHUB_SHA::7}"; fi
+          package="stack-5150-${label}-${{ matrix.name }}"
+          artefacts="build/Stack5150_artefacts/Release"
+
+          mkdir -p "staging/$package/Standalone" dist
+          cp -R "$artefacts/VST3/Stack 5150.vst3" "staging/$package/"
+          cp -R "$artefacts/Standalone/." "staging/$package/Standalone/"
+          (cd staging && cmake -E tar cf "../dist/$package.zip" --format=zip "$package")
+          ls -l dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: stack-5150-${{ matrix.name }}
+          path: dist/*.zip
+          retention-days: 14
+          if-no-files-found: error
+
+  release:
+    name: Create draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: stack-5150-*
+          merge-multiple: true
+
+      - name: Write checksums
+        working-directory: dist
+        run: sha256sum *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          flags=()
+          # Tags with a suffix (v0.2.0-beta.1) are marked as pre-releases.
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --draft \
+            --verify-tag \
+            --generate-notes \
+            --title "Stack 5150 ${GITHUB_REF_NAME#v}" \
+            "${flags[@]}"

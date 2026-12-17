@@ -33,22 +33,62 @@ The amp front is rendered procedurally, with no image files.
 
 Presets are saved in `Documents/Stack 5150 Presets` and include every control and the impulse response's file path.
 
+## Installing
+
+Download the zip for your system from the [Releases page](https://github.com/Michael-cpp/stack-5150/releases) and unzip it.
+
+| System | VST3 plugin | Standalone app |
+|---|---|---|
+| Windows | Copy `Stack 5150.vst3` to `C:\Program Files\Common Files\VST3` | `Standalone/Stack 5150.exe` |
+| macOS | Copy `Stack 5150.vst3` to `~/Library/Audio/Plug-Ins/VST3` | `Standalone/Stack 5150.app` |
+| Linux | Copy `Stack 5150.vst3` to `~/.vst3` | `Standalone/Stack 5150` |
+
+Then rescan plugins in your DAW.
+
+The builds are not code-signed yet:
+
+- **macOS** blocks unsigned downloads. After copying, run this in Terminal once:
+  ```
+  xattr -cr ~/Library/Audio/Plug-Ins/VST3/"Stack 5150.vst3"
+  ```
+  For the standalone app, run the same command on `Stack 5150.app`.
+- **Windows** may show a SmartScreen warning for the standalone app. Choose "More info", then "Run anyway".
+
+Each zip's SHA-256 checksum is listed in `SHA256SUMS.txt` on the release.
+
 ## Building
 
 Requires CMake 3.22 or newer, Git and a C++17 compiler. JUCE is downloaded automatically during configuration.
+On Linux, install the JUCE dependencies listed in [`.github/workflows/build.yml`](.github/workflows/build.yml).
+
+On Windows (Visual Studio):
 
 ```
 cmake -S . -B build
+```
+
+On macOS and Linux (requires [Ninja](https://ninja-build.org)):
+
+```
+cmake -S . -B build -G "Ninja Multi-Config"
+```
+
+Then build:
+
+```
 cmake --build build --config Release --target Stack5150_VST3 Stack5150_Standalone
 ```
 
 The plugin is written to `build/Stack5150_artefacts/Release/VST3`.
 
-To run the checks:
+To run the checks (each exits with the number of failures):
 
 ```
-cmake --build build --config Release --target ModelTest IrTest PresetTest
+cmake --build build --config Release --target ModelTest TunerTest IrTest PresetTest
 build/Release/ModelTest
+build/Release/TunerTest
 build/IrTest_artefacts/Release/IrTest
 build/PresetTest_artefacts/Release/PresetTest
 ```
+
+Every push and pull request is built and checked on Windows, macOS and Linux by GitHub Actions. See [RELEASING.md](RELEASING.md) for how releases are made.

@@ -3,6 +3,7 @@
 #include <chrono>
 #include <complex>
 #include <cstdio>
+#include <cstdlib>
 #include <vector>
 
 #include "AmpModel.h"
@@ -539,7 +540,15 @@ int main()
         for (int i = 0; i < n; ++i)
             sink = q.process (0.3 * std::sin (2.0 * pi * 220.0 * i / fs));
         const std::chrono::duration<double> took = std::chrono::steady_clock::now() - start;
-        check ("CPU at 44.1 kHz x4 (% of one core)", 100.0 * took.count() / 5.0, 0.0, 60.0);
+        const double cpu = 100.0 * took.count() / 5.0;
+        const char* label = "CPU at 44.1 kHz x4 (% of one core)";
+
+        // Shared CI machines are slower and their timing varies from run to run, so
+        // there the cost is only reported. CI services, GitHub Actions included, set CI.
+        if (std::getenv ("CI") != nullptr)
+            std::printf ("%-52s %12.4f   [0, 60]  not enforced on CI\n", label, cpu);
+        else
+            check (label, cpu, 0.0, 60.0);
     }
 
     std::printf ("\n%d check(s) failed\n", failures);
