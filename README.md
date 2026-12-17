@@ -92,3 +92,14 @@ build/PresetTest_artefacts/Release/PresetTest
 ```
 
 Every push and pull request is built and checked on Windows, macOS and Linux by GitHub Actions. See [RELEASING.md](RELEASING.md) for how releases are made.
+
+## License
+
+Copyright (C) 2026 Michael-cpp
+
+Stack 5150 is free software: you can redistribute it and/or modify it under the terms of the
+[GNU Affero General Public License](LICENSE), version 3 or (at your option) any later version.
+It is distributed in the hope that it will be useful, but without any warranty; see the license
+for details.
+
+Stack 5150 is built with [JUCE](https://juce.com), which it uses under the same license.
