@@ -16,9 +16,10 @@ Pushing a version tag builds Windows, macOS and Linux zips, runs the checks, and
    ```
    git switch main
    git pull
-   git tag v0.2.0
+   git tag -a v0.2.0 -m "Stack 5150 0.2.0"
    git push origin v0.2.0
    ```
+   `-a` makes an annotated tag, which stores its own message, who made it and when.
    Tags are not covered by the `main` rules, so this push works directly.
    The tag must be `v` plus the exact version from `CMakeLists.txt`, or the build stops with an error.
 4. Wait for the Build run for the tag to finish (about 15–30 minutes).
